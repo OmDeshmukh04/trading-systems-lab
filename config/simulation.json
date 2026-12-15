@@ -1,0 +1,10 @@
+{
+  "seed": 42,
+  "rounds": 24,
+  "order_latency_ns": 500,
+  "feed_latency_ns": 800,
+  "report_latency_ns": 700,
+  "fault": "all",
+  "max_position": 20,
+  "quote_quantity": 5
+}

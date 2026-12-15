@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant F as Feed
+    participant S as Strategy
+    participant R as Risk and OMS
+    participant V as Simulated venue
+    F->>S: Validated market event
+    S->>R: Quote intent
+    R->>R: Check limits and reserve quantity
+    R->>V: Order request with simulated delay
+    V-->>R: Acknowledgement or rejection
+    V-->>R: Partial or complete execution
+    R->>R: Update reservation, position and cash
+    R-->>S: Portfolio update
+    Note over R,V: A pending cancel retains exposure until resolved

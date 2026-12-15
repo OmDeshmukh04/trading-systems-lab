@@ -1,0 +1,8 @@
+flowchart LR
+    A[Fixed scheduled arrivals] --> B[Queue and receive boundary]
+    B --> C[Decode and market book]
+    C --> D[Strategy and risk]
+    D --> E[Encode outbound order]
+    E --> F[Samples and run manifest]
+    F --> G[Quantiles and repeatability analysis]
+    H[Independent reference] -. semantic comparison .-> C

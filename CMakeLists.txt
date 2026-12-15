@@ -1,0 +1,126 @@
+cmake_minimum_required(VERSION 3.24)
+project(quant_trading_lab VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(FetchContent)
+set(JSON_BuildTests OFF CACHE INTERNAL "")
+FetchContent_Declare(nlohmann_json
+    URL https://github.com/nlohmann/json/archive/65ee68451d8eb2b5f3a30b410476ab83deb3289b.zip
+    URL_HASH SHA256=728fe50cce95161d54353fa26d8acc09bcfefe98bdf4517ec6f58a1496cf5fe7
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(nlohmann_json)
+FetchContent_Declare(readerwriterqueue_source
+    URL https://github.com/cameron314/readerwriterqueue/archive/8b2176698e9bdaba653cdc20c32b54737a934b47.zip
+    URL_HASH SHA256=163291fc0c84c9d57f4d3d4fecfe3ece0eb7fb84b5c70dee819d5f223d833128
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(readerwriterqueue_source)
+if(NOT TARGET readerwriterqueue)
+    add_library(readerwriterqueue INTERFACE)
+    target_include_directories(readerwriterqueue INTERFACE ${readerwriterqueue_source_SOURCE_DIR})
+endif()
+find_package(Threads REQUIRED)
+
+option(QUANT_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(QUANT_THREAD_SANITIZER "Enable ThreadSanitizer on supported Linux builds" OFF)
+option(QUANT_BUILD_TESTS "Build the GoogleTest verification suite" ON)
+option(QUANT_FUZZING "Build the Clang libFuzzer ITCH target" OFF)
+add_library(quant_options INTERFACE)
+if(MSVC)
+    target_compile_options(quant_options INTERFACE /W4 /permissive-)
+else()
+    target_compile_options(quant_options INTERFACE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+if(QUANT_SANITIZERS AND QUANT_THREAD_SANITIZER)
+    message(FATAL_ERROR "ThreadSanitizer must run separately from AddressSanitizer")
+endif()
+if(QUANT_THREAD_SANITIZER)
+    if(WIN32 OR MSVC)
+        message(FATAL_ERROR "ThreadSanitizer requires supported Linux GCC or Clang")
+    endif()
+    target_compile_options(quant_options INTERFACE -fsanitize=thread -fno-omit-frame-pointer)
+    target_link_options(quant_options INTERFACE -fsanitize=thread)
+endif()
+if(QUANT_SANITIZERS)
+    if(WIN32 OR MSVC)
+        message(FATAL_ERROR "Sanitizers require a supported Linux/macOS GCC or Clang build")
+    endif()
+    target_compile_options(quant_options INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(quant_options INTERFACE -fsanitize=address,undefined)
+endif()
+
+add_library(orderbook
+    src/OrderBook.cpp
+)
+
+target_include_directories(orderbook PUBLIC include)
+target_link_libraries(orderbook PUBLIC quant_options)
+
+add_library(quant_lab src/RiskGateway.cpp src/Simulation.cpp src/Workload.cpp src/TradingEngine.cpp src/Persistence.cpp src/Itch.cpp src/PooledOrderBook.cpp src/QuotePolicy.cpp src/FeedStudy.cpp)
+target_link_libraries(quant_lab PUBLIC orderbook nlohmann_json::nlohmann_json)
+add_library(quant_reference reference/ReferenceBook.cpp)
+target_include_directories(quant_reference PUBLIC reference include)
+target_link_libraries(quant_reference PUBLIC quant_options)
+
+add_executable(lob_demo src/main.cpp)
+target_link_libraries(lob_demo PRIVATE orderbook)
+
+add_library(quant_experiments src/Experiments.cpp)
+target_link_libraries(quant_experiments PUBLIC quant_lab quant_reference readerwriterqueue Threads::Threads)
+add_executable(trading_lab src/lab_main.cpp src/Benchmark.cpp)
+target_link_libraries(trading_lab PRIVATE quant_lab quant_reference quant_experiments)
+target_compile_definitions(trading_lab PRIVATE QUANT_BUILD_TYPE="${CMAKE_BUILD_TYPE}")
+file(GLOB_RECURSE QUANT_SOURCE_FILES CONFIGURE_DEPENDS include/*.hpp src/*.cpp reference/*.cpp reference/*.hpp)
+list(SORT QUANT_SOURCE_FILES)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${QUANT_SOURCE_FILES})
+set(QUANT_SOURCE_FINGERPRINT "")
+foreach(SOURCE_FILE IN LISTS QUANT_SOURCE_FILES)
+    file(SHA256 "${SOURCE_FILE}" SOURCE_HASH)
+    string(APPEND QUANT_SOURCE_FINGERPRINT "${SOURCE_HASH}")
+endforeach()
+string(SHA256 QUANT_SOURCE_HASH "${QUANT_SOURCE_FINGERPRINT}")
+target_compile_definitions(trading_lab PRIVATE QUANT_SOURCE_HASH="${QUANT_SOURCE_HASH}")
+target_compile_definitions(quant_experiments PRIVATE QUANT_BUILD_TYPE="${CMAKE_BUILD_TYPE}" QUANT_SOURCE_HASH="${QUANT_SOURCE_HASH}")
+target_compile_definitions(quant_lab PRIVATE QUANT_BUILD_TYPE="${CMAKE_BUILD_TYPE}" QUANT_SOURCE_HASH="${QUANT_SOURCE_HASH}")
+
+if(QUANT_FUZZING)
+    if(WIN32 OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "Coverage-guided fuzzing requires a supported Linux Clang toolchain")
+    endif()
+    add_executable(itch_fuzz tests/fuzz_itch.cpp src/Itch.cpp)
+    target_include_directories(itch_fuzz PRIVATE include)
+    target_link_libraries(itch_fuzz PRIVATE nlohmann_json::nlohmann_json)
+    target_compile_options(itch_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+    target_link_options(itch_fuzz PRIVATE -fsanitize=fuzzer,address,undefined)
+endif()
+
+if(QUANT_BUILD_TESTS)
+    include(FetchContent)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(googletest
+        URL https://github.com/google/googletest/archive/52eb8108c5bdec04579160ae17225d66034bd723.zip
+        URL_HASH SHA256=9a56a54ae784394ff664cd55e8f4c9a03b503ebf0cb99576321c78ab3d87ca84
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(googletest)
+    enable_testing()
+    add_executable(itch_corpus_smoke tests/fuzz_itch.cpp)
+    target_compile_definitions(itch_corpus_smoke PRIVATE QUANT_ITCH_FUZZ_STANDALONE)
+    target_link_libraries(itch_corpus_smoke PRIVATE quant_lab)
+    add_test(NAME Itch.CorpusMutationSmoke COMMAND itch_corpus_smoke
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/itch/demo.itch
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/itch/unsupported.itch
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/itch/truncated-payload.itch)
+    add_executable(lob_tests tests/basic_test.cpp tests/differential_test.cpp tests/simulation_test.cpp tests/trading_test.cpp tests/performance_test.cpp tests/itch_test.cpp)
+    target_link_libraries(lob_tests PRIVATE quant_lab quant_reference quant_experiments GTest::gtest_main)
+    include(GoogleTest)
+    gtest_discover_tests(lob_tests DISCOVERY_TIMEOUT 30)
+    add_test(NAME CLI.Demo COMMAND trading_lab demo --seed 42 --out ${CMAKE_CURRENT_BINARY_DIR}/smoke/demo)
+    add_test(NAME CLI.Benchmark COMMAND trading_lab benchmark --events 2000 --seed 42 --out ${CMAKE_CURRENT_BINARY_DIR}/smoke/benchmark)
+    add_test(NAME CLI.RejectInvalidArguments COMMAND trading_lab benchmark --events -1)
+    set_tests_properties(CLI.RejectInvalidArguments PROPERTIES WILL_FAIL TRUE)
+endif()

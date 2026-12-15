@@ -1,0 +1,15 @@
+flowchart LR
+    Source[Recorded feed or simulated market] --> Feed[Framing and sequence validation]
+    Feed --> Book[Market reconstruction book]
+    Book --> Strategy[Inventory aware strategy]
+    Strategy --> Risk[Pre trade risk and reservations]
+    Risk --> OMS[Order management and gateway]
+    OMS --> Venue[Simulated venue and matching engine]
+    Venue --> Feed
+    Venue --> Reports[Execution reports]
+    Reports --> OMS
+    Reports --> Portfolio[Positions and cash]
+    Portfolio --> Strategy
+    Feed -. audit .-> Log[Versioned event log]
+    OMS -. audit .-> Log
+    Log --> Replay[Deterministic replay and debugger]

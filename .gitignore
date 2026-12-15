@@ -1,0 +1,17 @@
+/build/
+/.tools/
+/reports/
+/docs/.build/
+__pycache__/
+/.venv/
+/ui/node_modules/
+/ui/dist/
+/ui/test-results/
+/ui/playwright-report/
+*.tsbuildinfo
+/releases/
+*.exe
+*.o
+*.obj
+*.a
+*.pdb

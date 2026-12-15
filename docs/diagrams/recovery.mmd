@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Synchronizing
+    Synchronizing --> Live: Valid book and reconciled own orders
+    Live --> Stale: Gap or disconnect
+    Stale --> Recovering: Recovery source available
+    Recovering --> Live: Contiguous suffix and valid state
+    Recovering --> Stale: Validation failure
+    Live --> Halted: Kill switch
+    Stale --> Halted: Kill switch
+    Recovering --> Halted: Kill switch
+    Halted --> Synchronizing: Explicit reset
